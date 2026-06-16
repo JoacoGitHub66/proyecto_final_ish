@@ -1,0 +1,170 @@
+# ============================================================
+#  API CONTRACT  –  IoT Mate Device
+# ============================================================
+
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# TELEMETRY
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+# ===== REQUESTS =====
+TelemetryRequest:
+  temperature: number         # 0.0 – 100.0  (NotNull, DecimalMin/Max)
+  targetTemperature: number   # 10.0 – 90.0  (NotNull, DecimalMin/Max)
+  waterLevel: number          # 0.0 – 100.0  (NotNull, DecimalMin/Max)
+
+# ===== RESPONSES =====
+TelemetryResponse:
+  id: number                  # Long
+  temperature: number         # Double
+  targetTemperature: number   # Double
+  waterLevel: number          # Double
+  anomaly: AnomalyType        # clasificación automática por AnomalyDetectionService
+  sessionId: number           # ID de la sesión activa a la que pertenece esta lectura
+  createdAt: string           # ISO 8601, e.g. "2026-05-31T12:00:00Z"
+
+# ===== ENUMS =====
+AnomalyType:
+  - NONE                      # lectura dentro de parámetros normales
+  - DROP_WHILE_HEATING        # temperatura bajó mientras el calentador todavía no alcanzó el objetivo
+  - OVERSHOOT                 # temperatura superó el objetivo en más de 2 °C
+
+# ===== ENDPOINTS =====
+# POST /telemetry → 201 | 400 | 409
+PostTelemetry:
+  body: TelemetryRequest
+  returns: TelemetryResponse  
+  errors:
+    400: Validation failed (field errors map)
+    409: No active session found (IllegalStateException)
+
+# GET /telemetry → 200
+GetTelemetry:
+  returns: TelemetryResponse[]   # ordered by createdAt DESC
+
+# GET /telemetry/latest → 200 | 404
+GetLatestTelemetry:
+  returns: TelemetryResponse | 404
+
+
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# EVENTS
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+# ===== REQUESTS =====
+EventRequest:
+  type: EventType             # required (NotNull)
+
+# ===== ENUMS =====
+EventType:
+  - HEATING_STARTED           # heater turned on
+  - HEATING_STOPPED           # heater turned off
+
+# ===== RESPONSES =====
+EventResponse:
+  id: number                  # Long
+  type: EventType
+  timestamp: string           # ISO 8601, e.g. "2026-05-31T12:00:00Z"
+
+# ===== ENDPOINTS =====
+# POST /events → 201 | 400 | 404
+PostEvent:
+  body: EventRequest
+  returns: EventResponse      
+  errors:
+    400: Validation failed (field errors map)
+    404: No active session found (IllegalStateException)
+
+# GET /events → 200
+GetEvents:
+  returns: EventResponse[]    # ordered by timestamp DESC
+
+
+# GET /events/latest → 200 | 500
+GetLatestEvent:
+  returns: EventResponse      # 200
+  errors:
+    500: No events found (RuntimeException – el servicio lanza excepción en lugar de 404)
+
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# MATE SESSION
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+# ===== REQUESTS =====
+MateSessionRequest:
+  sessionType: SessionType    # required (NotNull)
+  totalPours: number | null   # Integer, opcional en POST /sessions; requerido en POST /sessions/finish
+
+# ===== ENUMS =====
+SessionType:
+  - SYSTEM_STARTED
+  - SYSTEM_STOPPED
+
+# ===== RESPONSES =====
+MateSessionResponse:
+  id: number                  # Long
+  sessionType: SessionType
+  totalPours: number | null           
+  createdAt: string           # ISO 8601, e.g. "2026-05-31T12:00:00Z"
+
+# ===== ENDPOINTS =====
+# POST /sessions → 201 | 400 | 500
+PostMateSession:
+  body: MateSessionRequest    # sessionType must be SYSTEM_STARTED
+  returns: MateSessionResponse 
+  errors:
+    400: Validation failed (field errors map)
+    500: Session already exists and is active (IllegalStateException – ya hay una sesión SYSTEM_STARTED)
+
+# POST /sessions/finish → 200 | 409
+FinishMateSession:
+  body: MateSessionRequest    # sessionType must be SYSTEM_STOPPED; totalPours required
+  returns: void               
+  errors:
+    409: No active (SYSTEM_STARTED) session found
+
+# GET /sessions → 200
+GetMateSessions:
+  returns: MateSessionResponse[]  # ordered by createdAt DESC
+
+# GET /sessions/latest → 200 | 404
+GetLatestMateSession:
+  returns: MateSessionResponse | 404
+
+
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# METRICS
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+#Metrics are NEVER created via REST; they are generated internally
+#by listeners (AverageTemperatureListener, MedianTemperatureListener)
+#when a session is closed.
+
+# ===== ENUMS =====
+MetricType:
+  - AVERAGE_TEMPERATURE       # session temperature average
+  - MEDIAN_TEMPERATURE        # session temperature median
+
+# ===== RESPONSES =====
+MetricResponse:
+  id: number                  # Integer
+  type: MetricType
+  value: number               # Double –numerical result of the algorithm
+  unit: string                # e.g. "°C", "Celsius/min", "count"
+  sessionId: number           # Long – ID of the session associated with this metric
+  createdAt: string           # ISO 8601
+
+# ===== ENDPOINTS =====
+# GET /metrics → 200
+GetMetrics:
+  returns: MetricResponse[]   # sorted by createdAt DESC
+
+# GET /metrics/type/{type} → 200
+GetMetricsByType:
+  path_param: 
+  type: MetricType
+  returns: MetricResponse[]   # all metrics of the given type, sorted by createdAt DESC
+
+# GET /metrics/latest/{type} → 200 | 404
+GetLatestMetricByType:
+  path_param: 
+  type: MetricType
+  returns: MetricResponse | 404

@@ -1,0 +1,503 @@
+openapi: 3.0.3
+
+info:
+  title: IoT Mate Backend API
+  version: 1.0.0
+  description: >
+    API REST del backend Spring Boot para el sistema de mate IoT.
+    Los endpoints POST son consumidos por el ESP32; los GET por el frontend.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+
+# ─────────────────────────────────────────────
+# PATHS
+# ─────────────────────────────────────────────
+
+paths:
+
+  # ===== TELEMETRY =====
+
+  /telemetry:
+
+    post:
+      tags: [Telemetría]
+      summary: Receive a telemetry reading from the ESP32 (ESP32 → backend)
+      description: >
+        Persists a new sensor reading (temperature, target temperature, water level).
+        Requires an active session (SYSTEM_STARTED) to exist; returns 409 otherwise.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelemetryRequest'
+            example:
+              temperature: 75.5
+              targetTemperature: 80.0
+              waterLevel: 65.0
+      responses:
+        '201':
+          description: Reading saved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelemetryResponse'
+        '400':
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+    get:
+      tags: [Telemetry]
+      summary: Get all telemetry readings ordered by most recent first (frontend → backend)
+      responses:
+        '200':
+          description: List of readings
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TelemetryResponse'
+
+  /telemetry/latest:
+
+    get:
+      tags: [Telemetría]
+      summary: Get the most recent telemetry reading
+      responses:
+        '200':
+          description: Most recent reading
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelemetryResponse'
+        '404':
+          description: No readings found
+
+  # ===== EVENTS =====
+
+  /events:
+
+    post:
+      tags: [Events]
+      summary: Receive a discrete event from the ESP32 (ESP32 → backend)
+      description: >
+        The ESP32 reports heating cycle events.
+        Valid values: `HEATING_STARTED`, `HEATING_STOPPED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventRequest'
+            example:
+              type: HEATING_STARTED
+      responses:
+        '201':
+          description: Event saved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '400':
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+    get:
+      tags: [Eventos]
+      summary: Get all events
+      description:
+        It returns all events sorted from most recent to oldest.
+      responses:
+        '200':
+          description: List of events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EventResponse'
+
+  /events/latest:
+
+    get:
+      tags: [Eventos]
+      summary: Get the most recent event
+      responses:
+        '200':
+          description: Latest event
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '404':
+          description: No events registered yet
+
+  # ===== MATE SESSIONS =====
+
+  /sessions:
+
+    post:
+      tags: [Sessions]
+      summary: Open a new mate session (SYSTEM_STARTED) (ESP32 → backend)
+      description: >
+        Called by the ESP32 when the system starts. Fails if a SYSTEM_STARTED session
+        already exists (only one active session is allowed at a time).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MateSessionRequest'
+            example:
+              sessionType: SYSTEM_STARTED
+              totalPours: null
+      responses:
+        '201':
+          description: Session created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MateSessionResponse'
+        '400':
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+    get:
+      tags: [Sessions]
+      summary: Get all mate sessions ordered by most recent first
+      responses:
+        '200':
+          description: List of sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MateSessionResponse'
+
+  /sessions/finish:
+
+    post:
+      tags: [Sessions]
+      summary: Close the active mate session (SYSTEM_STOPPED) (ESP32 → backend)
+      description: >
+        Called by the ESP32 when the system stops. Updates totalPours on the active
+        session, marks it as SYSTEM_STOPPED, and triggers metric computation
+        (average temperature, median temperature, anomaly count) via the observer pattern.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MateSessionRequest'
+            example:
+              sessionType: SYSTEM_STOPPED
+              totalPours: 5
+      responses:
+        '200':
+          description: Session closed and metrics computed
+        '400':
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /sessions/latest:
+
+    get:
+      tags: [Sessions]
+      summary: Get the most recent mate session
+      responses:
+        '200':
+          description: Latest session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MateSessionResponse'
+        '404':
+          description: No sessions found
+
+  # ===== METRICS =====
+  # Metrics are generated internally by the backend; there is no creation endpoint.
+
+  /metrics:
+
+    get:
+      tags: [Metrics]
+      summary: Get all computed metrics ordered by most recent first
+      description: >
+        Returns metrics calculated by internal algorithms
+        (average and median temperature), sorted from most recent to oldest.
+      responses:
+        '200':
+          description: List of metrics
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MetricResponse'
+
+  /metrics/type/{type}:
+
+    get:
+      tags: [Metrics]
+      summary: Get all metrics of a given type ordered by most recent first
+      parameters:
+        - $ref: '#/components/parameters/MetricTypeParam'
+      responses:
+        '200':
+          description: List of metrics of the given type
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MetricResponse'
+
+  /metrics/latest/{type}:
+
+    get:
+      tags: [Metrics]
+      summary: Get the most recent metric of a given type
+      parameters:
+        - $ref: '#/components/parameters/MetricTypeParam'
+      responses:
+        '200':
+          description: Latest metric of the given type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricResponse'
+        '404':
+          description: No metrics found for the given type
+
+# ─────────────────────────────────────────────
+# COMPONENTS
+# ─────────────────────────────────────────────
+
+components:
+
+  # ===== SCHEMAS =====
+
+  schemas:
+
+    # -- Telemetry --
+
+    TelemetryRequest:
+      type: object
+      required:
+        - temperature
+        - targetTemperature
+        - waterLevel
+      properties:
+        temperature:
+          type: number
+          format: double
+          minimum: 0.0
+          maximum: 100.0
+          description: Current water temperature measured by the sensor
+        targetTemperature:
+          type: number
+          format: double
+          minimum: 10.0
+          maximum: 90.0
+          description: Target temperature configured via the potentiometer
+        waterLevel:
+          type: number
+          format: double
+          minimum: 0.0
+          maximum: 100.0
+          description: Water level percentage detected by the sensor
+
+    TelemetryResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        temperature:
+          type: number
+          format: double
+        targetTemperature:
+          type: number
+          format: double
+        waterLevel:
+          type: number
+          format: double
+        anomaly:
+          $ref: '#/components/schemas/AnomalyType'
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC timestamp in ISO 8601 format
+        sessionId:
+          type: integer
+          format: int64
+          description: ID of the active session at the time of the reading
+
+    # -- Events --
+
+    EventRequest:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          $ref: '#/components/schemas/EventType'
+
+    EventResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        type:
+          $ref: '#/components/schemas/EventType'
+        timestamp:
+          type: string
+          format: date-time
+        deviceId:
+          type: string
+          nullable: true
+
+    # -- Sessions --
+
+    MateSessionRequest:
+      type: object
+      required:
+        - sessionType
+      properties:
+        sessionType:
+          $ref: '#/components/schemas/SessionType'
+        totalPours:
+          type: integer
+          nullable: true
+          description: Number of pours. Optional on start, sent on finish.
+
+    MateSessionResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        sessionType:
+          $ref: '#/components/schemas/SessionType'
+        totalPours:
+          type: integer
+          nullable: true
+        timestamp:
+          type: string
+          format: date-time
+
+    # -- Metrics --
+
+    MetricResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          $ref: '#/components/schemas/MetricType'
+        value:
+          type: number
+          format: double
+        unit:
+          type: string
+          example: "°C"
+        createdAt:
+          type: string
+          format: date-time
+
+    # -- Enums --
+
+    EventType:
+      type: string
+      enum:
+        - HEATING_STARTED
+        - HEATING_STOPPED
+      description: Discrete event from the heating cycle
+
+    SessionType:
+      type: string
+      enum:
+        - SYSTEM_STARTED
+        - SYSTEM_STOPPED
+      description: Session lifecycle state
+
+    AnomalyType:
+      type: string
+      enum:
+        - NONE
+        - DROP_WHILE_HEATING
+        - OVERSHOOT
+      description: >
+        Anomaly automatically detected by the backend on each telemetry reading.
+        NONE = no anomaly; DROP_WHILE_HEATING = temperature dropped during heating;
+        OVERSHOOT = temperature exceeded the target.
+
+    MetricType:
+      type: string
+      enum:
+        - AVERAGE_TEMPERATURE
+        - MEDIAN_TEMPERATURE
+      description: Type of metric internally computed by the backend
+
+    # -- Error --
+
+    ValidationError:
+      type: object
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: The request data is invalid
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: temperature
+              message:
+                type: string
+                example: must not be null
+
+  # ===== PARAMETERS =====
+
+  parameters:
+
+    MetricTypeParam:
+      name: type
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/MetricType'
+      description: Metric type to query
+
+  # ===== REUSABLE RESPONSES =====
+
+  responses:
+
+    ValidationError:
+      description: Invalid payload — validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
